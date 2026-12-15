@@ -12,8 +12,7 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@babel/core": "^7.12.3",
-    "@babel/preset-env": "^7.12.1",
+    "@babel/core": "^7.29.20",
     "@types/jest": "^29.5.0",
     "@types/node": "^14.11.8",
     "@typescript-eslint/eslint-plugin": "^4.4.1",
@@ -40,6 +39,11 @@
     "**/@lerna/create/js-yaml": "^4.3.3",
     "follow-redirects": "^1.16.3",
     "smol-toml": "^1.9.0",
-    "**/nx/brace-expansion": "^5.0.12"
+    "**/nx/brace-expansion": "^5.0.12",
+    "**/lerna/minimatch": "^3.1.5",
+    "**/@lerna/create/minimatch": "^3.1.5",
+    "**/lerna/pacote": "^21.5.1",
+    "**/@lerna/create/pacote": "^21.5.1",
+    "**/next/postcss": "^8.5.18"
   }
 }
