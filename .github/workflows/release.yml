@@ -88,7 +88,7 @@ jobs:
     if: ${{ github.event.inputs.dryRun == 'false' }}
     runs-on: ubuntu-latest
     needs: [ authorize ]
-    environment: npm-release
+    environment: npm-publish
     permissions:
       id-token: write
       contents: write
