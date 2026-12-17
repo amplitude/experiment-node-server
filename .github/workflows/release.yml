@@ -91,10 +91,12 @@ jobs:
     environment: npm-release
     permissions:
       id-token: write
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       # Needed for lerna version to determine last tag
       - name: Fetch
@@ -130,6 +132,18 @@ jobs:
           EU_SECRET_KEY: ${{ secrets.EU_SECRET_KEY }}
           MANAGEMENT_API_KEY: ${{ secrets.MANAGEMENT_API_KEY }}
 
+      # Mint a short-lived, contents-only token after install/build/test so dependency
+      # and build scripts cannot read it. The app is on the branch ruleset bypass list.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          owner: amplitude
+          repositories: experiment-node-server
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Configure Git User
         run: |
           git config --global user.name amplitude-sdk-bot
@@ -137,8 +151,12 @@ jobs:
 
       - name: Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
           yarn lerna version -m "chore(release): publish %s" \
             --conventional-commits \
             --create-release github \
