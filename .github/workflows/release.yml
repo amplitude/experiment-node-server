@@ -91,10 +91,12 @@ jobs:
     environment: npm-release
     permissions:
       id-token: write
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       # Needed for lerna version to determine last tag
       - name: Fetch
@@ -135,13 +137,56 @@ jobs:
           git config --global user.name amplitude-sdk-bot
           git config --global user.email amplitude-sdk-bot@users.noreply.github.com
 
-      - name: Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create release version
         run: |
           yarn lerna version -m "chore(release): publish %s" \
             --conventional-commits \
-            --create-release github \
+            --no-push \
             --loglevel silly \
             --yes
+
+      - name: Prepare GitHub release notes
+        run: |
+          tag=$(git describe --tags --exact-match HEAD)
+          awk -v version="${tag#v}" '
+            /^##? \[/ {
+              if (found) exit
+              if (index($0, "# [" version "]") == 1 || index($0, "## [" version "]") == 1) found = 1
+            }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+
+      # Mint a short-lived, contents-only token after versioning so install, build,
+      # test, and Lerna lifecycle scripts cannot read it. The app is on the ruleset
+      # bypass list for pushing the version commit and tags to the protected branch.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          owner: amplitude
+          repositories: experiment-node-server
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Push release version and tags
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
+          git push --atomic --follow-tags origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          tag=$(git describe --tags --exact-match HEAD)
+          gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+
+      - name: Publish to npm
+        run: |
           yarn lerna publish from-git --yes --loglevel silly
