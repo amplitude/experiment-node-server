@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "lint": "lerna run lint",
+    "build": "yarn workspace @amplitude/experiment-node-server build",
+    "lint": "yarn workspace @amplitude/experiment-node-server lint",
     "test": "jest",
     "start": "yarn --cwd packages/ssr-demo start"
   },
@@ -17,6 +18,7 @@
     "@types/node": "^14.11.8",
     "@typescript-eslint/eslint-plugin": "^4.4.1",
     "@typescript-eslint/parser": "^4.4.1",
+    "dotenv": "^16.6.1",
     "eslint": "^7.11.0",
     "eslint-config-prettier": "^6.12.0",
     "eslint-plugin-import": "^2.22.1",
