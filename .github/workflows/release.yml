@@ -31,10 +31,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      # Needed for lerna version to determine last tag
-      - name: Fetch
-        run: git fetch --prune --unshallow --tags
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Cache Node Modules
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -45,7 +44,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Update npm
@@ -54,8 +53,13 @@ jobs:
       - name: Install
         run: yarn install --frozen-lockfile
 
-      - name: Build
-        run: npx lerna exec yarn
+      - name: Prepare version and changelogs
+        run: yarn prepare-release
+
+      - name: Build versioned SDK and docs
+        run: |
+          yarn build
+          yarn workspace @amplitude/experiment-node-server docs
 
       - name: Test
         run: yarn test --testPathIgnorePatterns "benchmark.test.ts"
@@ -66,22 +70,8 @@ jobs:
           EU_SECRET_KEY: ${{ secrets.EU_SECRET_KEY }}
           MANAGEMENT_API_KEY: ${{ secrets.MANAGEMENT_API_KEY }}
 
-      - name: Configure Git User
-        run: |
-          git config --global user.name amplitude-sdk-bot
-          git config --global user.email amplitude-sdk-bot@users.noreply.github.com
-
-      - name: Release (Dry Run)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
-        run: |
-          yarn lerna version -m "chore(release): publish %s" \
-            --conventional-commits \
-            --no-push \
-            --no-git-tag-version \
-            --loglevel silly \
-            --yes
+      - name: Verify SDK archive
+        run: bash scripts/pack-sdk.sh
 
   release:
     name: Release
@@ -96,11 +86,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-
-      # Needed for lerna version to determine last tag
-      - name: Fetch
-        run: git fetch --prune --unshallow --tags
 
       - name: Cache Node Modules
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -111,7 +98,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Update npm
@@ -120,8 +107,13 @@ jobs:
       - name: Install
         run: yarn install --frozen-lockfile
 
-      - name: Build
-        run: npx lerna exec yarn
+      - name: Prepare version and changelogs
+        run: yarn prepare-release
+
+      - name: Build versioned SDK and docs
+        run: |
+          yarn build
+          yarn workspace @amplitude/experiment-node-server docs
 
       - name: Test
         run: yarn test --testPathIgnorePatterns "benchmark.test.ts"
@@ -137,13 +129,15 @@ jobs:
           git config --global user.name amplitude-sdk-bot
           git config --global user.email amplitude-sdk-bot@users.noreply.github.com
 
-      - name: Create release version
+      - name: Commit and tag the prepared version locally
         run: |
-          yarn lerna version -m "chore(release): publish %s" \
-            --conventional-commits \
-            --no-push \
-            --loglevel silly \
-            --yes
+          tag="v$(node -p "require('./packages/node/package.json').version")"
+          git add -- CHANGELOG.md packages/{node,ssr-demo}/{package.json,CHANGELOG.md} docs
+          git commit -m "chore(release): publish $tag"
+          git tag -a "$tag" -m "$tag"
+
+      - name: Verify SDK archive
+        run: bash scripts/pack-sdk.sh
 
       - name: Prepare GitHub release notes
         run: |
@@ -158,7 +152,7 @@ jobs:
           test -s "$RUNNER_TEMP/release-notes.md"
 
       # Mint a short-lived, contents-only token after versioning so install, build,
-      # test, and Lerna lifecycle scripts cannot read it. The app is on the ruleset
+      # test, and packaging scripts cannot read it. The app is on the ruleset
       # bypass list for pushing the version commit and tags to the protected branch.
       - name: Generate GitHub App token
         id: app-token
@@ -189,4 +183,4 @@ jobs:
 
       - name: Publish to npm
         run: |
-          yarn lerna publish from-git --yes --loglevel silly
+          npm publish "$RUNNER_TEMP/sdk.tgz" --access public --provenance --ignore-scripts

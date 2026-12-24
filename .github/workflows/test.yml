@@ -36,6 +36,12 @@ jobs:
     - name: Build
       run: yarn build
 
+    - name: Check versioning and SDK archive
+      if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22'
+      run: |
+        node --test scripts/prepare-release.test.cjs
+        bash scripts/pack-sdk.sh
+
     - name: Test
       run: yarn test --silent
       env:
