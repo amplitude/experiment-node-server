@@ -50,7 +50,7 @@ function fixture(t) {
   git('add', '.');
   git('commit', '-qm', 'feat: earlier change');
   git('tag', 'v1.2.3');
-  return { git, prepare, read, write, name };
+  return { git, prepare, read, write, name, options };
 }
 
 for (const [message, expected] of [
@@ -85,6 +85,12 @@ for (const [message, expected] of [
       assert.ok(!log.includes('earlier change'));
     }
     assert.match(read('packages/ssr-demo/CHANGELOG.md'), /Version bump only/);
+    if (message.startsWith('build:')) {
+      for (const file of ['CHANGELOG.md', 'packages/node/CHANGELOG.md']) {
+        assert.match(read(file), /build: change tooling/);
+        assert.doesNotMatch(read(file), /Version bump only/);
+      }
+    }
     if (expected === '1.3.0') {
       assert.match(read('packages/node/CHANGELOG.md'), /add evaluation/);
       assert.doesNotMatch(
@@ -106,4 +112,93 @@ test('rejects an unchanged tag and mismatched versions before writing', (t) => {
   write(file, read(file).replace('1.2.3', '1.2.2'));
   assert.throws(prepare, /latest release tag/);
   assert.equal(read('CHANGELOG.md'), original);
+});
+
+test('keeps tooling changes alongside fixes and scopes notes by workspace', (t) => {
+  const { git, prepare, read, write } = fixture(t);
+  write('workflow.yml', 'update CI');
+  git('add', '.');
+  git('commit', '-qm', 'ci: update job (#42)');
+  write('packages/node/index.js', '// change');
+  git('add', '.');
+  git('commit', '-qm', 'fix: handle empty keys');
+  prepare();
+  assert.match(read('CHANGELOG.md'), /ci: update job/);
+  assert.doesNotMatch(read('CHANGELOG.md'), /closes/);
+  assert.match(read('CHANGELOG.md'), /handle empty keys/);
+  assert.doesNotMatch(read('packages/node/CHANGELOG.md'), /update job/);
+  assert.match(read('packages/node/CHANGELOG.md'), /handle empty keys/);
+  assert.match(read('packages/ssr-demo/CHANGELOG.md'), /Version bump only/);
+});
+
+test('only the original run can resume a pushed version from the original source', (t) => {
+  const { git, prepare, options, read, write } = fixture(t);
+  write('packages/node/index.js', '// sdk');
+  git('add', '.');
+  git('commit', '-qm', 'fix: handle empty keys');
+  const sha = git('rev-parse', 'HEAD');
+  const check = (attempt, run = '123', source = sha) => {
+    write('output', '');
+    execFileSync('bash', [join(__dirname, 'check-release.sh')], {
+      ...options,
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: join(options.cwd, 'output'),
+        GITHUB_RUN_ID: run,
+        GITHUB_RUN_ATTEMPT: attempt,
+        GITHUB_SHA: source,
+      },
+    });
+    return read('output');
+  };
+
+  prepare();
+  assert.match(check('1'), /tag=v1.2.4\nresume=false/);
+  // Simulate the runner's Git history entirely in the disposable repository.
+  git(
+    'commit',
+    '-qam',
+    'chore(release): publish v1.2.4',
+    '-m',
+    'Release-Run: 123',
+  );
+  git('tag', '-a', 'v1.2.4', '-m', 'v1.2.4');
+  git('checkout', '-q', '--detach', sha);
+  prepare();
+  assert.match(check('2'), /tag=v1.2.4\nresume=true/);
+  assert.throws(() => check('1'), /Refusing/);
+  assert.throws(() => check('2', '999'), /Refusing/);
+  assert.throws(() => check('2', '123', 'wrong'), /Refusing/);
+  write('packages/node/index.js', '// modified');
+  assert.throws(() => check('2'));
+});
+
+test('resume skips upload only for the identical archive and fails closed on registry errors', async () => {
+  const alreadyPublished = require('./check-published.cjs');
+  const archive = Buffer.from('fixture');
+  const integrity =
+    'sha512-' +
+    require('node:crypto')
+      .createHash('sha512')
+      .update(archive)
+      .digest('base64');
+  assert.equal(
+    await alreadyPublished(new Response(null, { status: 404 }), archive),
+    false,
+  );
+  assert.equal(
+    await alreadyPublished(Response.json({ dist: { integrity } }), archive),
+    true,
+  );
+  await assert.rejects(
+    alreadyPublished(
+      Response.json({ dist: { integrity } }),
+      Buffer.from('different'),
+    ),
+    /differs/,
+  );
+  await assert.rejects(
+    alreadyPublished(new Response(null, { status: 503 }), archive),
+    /lookup failed/,
+  );
 });

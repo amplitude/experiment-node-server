@@ -33,6 +33,18 @@ async function prepare() {
   const config = await angular();
   // Accept both the standard footer and the plural form in CONTRIBUTING.md.
   config.parserOpts.noteKeywords = ['BREAKING CHANGE', 'BREAKING CHANGES'];
+  // Angular normally discards tooling and documentation changes, even when
+  // they are the only reason for a patch release. Preserve their full titles.
+  const transform = config.writerOpts.transform;
+  config.writerOpts.transform = (commit, context) =>
+    transform(commit, context) || {
+      ...commit,
+      type: 'Other Changes',
+      scope: null,
+      subject: commit.header,
+      references: commit.references.filter((reference) => reference.action),
+      shortHash: commit.hash.slice(0, 7),
+    };
   const { releaseType } = await recommend({
     config,
     gitRawCommitsOpts: { from: previousTag },
@@ -66,9 +78,20 @@ async function prepare() {
     if (!entry.includes('[' + version + ']')) {
       throw new Error('Missing release heading for ' + file);
     }
-    const notes = entry.trim().includes('\n')
-      ? entry.trim()
-      : entry.trim() + '\n\n**Note:** Version bump only.';
+    let notes = entry.trim();
+    if (!notes.includes('\n')) {
+      const changed = git(
+        'log',
+        '-1',
+        '--format=%H',
+        previousTag + '..HEAD',
+        '--',
+        dir,
+      );
+      notes += changed
+        ? '\n\nSee the comparison above for changes.'
+        : '\n\n**Note:** Version bump only.';
+    }
     files.set(
       file,
       history.slice(0, start) + notes + '\n\n' + history.slice(start),

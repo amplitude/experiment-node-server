@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Pack the public workspace only. Build and docs have already run for this version.
-commit=$(git rev-parse HEAD)
+commit=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 stage=$(mktemp -d "${RUNNER_TEMP:?}/sdk.XXXXXXXX")
 (
   cd packages/node

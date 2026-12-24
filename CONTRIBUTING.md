@@ -29,8 +29,19 @@ workspace versions disagree with the tag.
 Both jobs update the demo dependency and changelogs, build the SDK and docs,
 run the tests, and check the packed SDK. Dry runs leave those changes on the
 runner. Only the protected release job can push the version commit and tag,
-create a GitHub release, and publish the checked SDK archive with provenance.
-The demo remains private.
+publish the checked SDK archive with provenance, and then create the GitHub
+release. The demo remains private. Tooling and documentation commits appear
+under Other Changes. The version-only note is reserved for unaffected workspaces.
+
+#### Recovering an interrupted release
+
+After correcting the cause, re-run the failed job **in the original workflow
+run**. GitHub checks out the original commit. If the atomic push succeeded,
+the job checks the tag's parent, release run ID, source and manifests, then
+reuses that tag and its changelog without pushing again. It checks the exact
+version on npm and skips upload only if the rebuilt archive matches. A mismatch
+or registry error stops recovery for investigation. A new dispatch uses a
+different run ID and cannot resume that release.
 
 Run `node --test scripts/prepare-release.test.cjs` to check versioning with
 disposable Git histories. The `yarn prepare-release` command writes the new
